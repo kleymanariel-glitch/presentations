@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מאגר הפעולות</title>
+<style>
+  :root{--bg:#f6f4f1;--card:#fff;--ink:#22201c;--muted:#7a746b;--accent:#c2553d;--soft:#f6e3dd;--line:#e7e2da}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Rubik","Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{max-width:960px;margin:auto;padding:26px 18px 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  h1{margin:0;font-size:26px;flex:1}
+  .wrap{max-width:960px;margin:auto;padding:0 18px 60px}
+  .search{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:16px;background:#fff;margin:10px 0}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font-size:14px;cursor:pointer}
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .lbl{font-size:13px;color:var(--muted);margin-top:8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
+  .tag{align-self:flex-start;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--accent);font-weight:600}
+  .name{font-weight:700;font-size:17px;line-height:1.35}
+  .ages{font-size:13px;color:var(--muted)}
+  .notes{font-size:14px;background:#faf8f5;border-radius:8px;padding:8px 10px}
+  .row{display:flex;gap:8px;margin-top:auto;flex-wrap:wrap}
+  button,.btn{border:0;border-radius:10px;padding:10px 12px;font-size:15px;cursor:pointer;font-family:inherit;text-decoration:none;text-align:center}
+  .primary{background:var(--accent);color:#fff;flex:1}
+  .primary:disabled{opacity:.6}
+  .ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
+  .danger{background:#fff;border:1px solid #e3b4aa;color:#a33}
+  .panel{background:var(--soft);border-radius:14px;padding:16px;margin:10px 0;display:none}
+  .panel.show{display:block}
+  input[type=text],input[type=password],textarea,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:15px;margin:4px 0 10px;font-family:inherit;background:#fff}
+  .checks{display:flex;gap:14px;margin:4px 0 10px}
+  .status{font-size:14px;margin-top:8px;white-space:pre-line}
+  .empty{color:var(--muted);text-align:center;padding:40px 0}
+  small{color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">מאגר הפעולות</h1>
+  <button class="ghost" id="adminBtn">➕ הוספה</button>
+</header>
+
+<div class="wrap">
+  <div class="panel" id="panel">
+    <div id="loginBox">
+      <b>כניסה לניהול</b><br>
+      <small>מדביקים פעם אחת את קוד הגישה מ-GitHub. הוא נשמר רק בדפדפן הזה.</small>
+      <input type="password" id="token" placeholder="github_pat_...">
+      <button class="primary" id="saveToken">כניסה</button>
+    </div>
+    <form id="addForm" style="display:none">
+      <b>פעולה חדשה</b>
+      <input type="text" id="fName" placeholder="שם הפעולה" required>
+      <select id="fCat"></select>
+      <input type="text" id="fCatNew" placeholder="נושא חדש" style="display:none">
+      <div class="lbl">גילאים</div>
+      <div class="checks" id="fAges"></div>
+      <textarea id="fNotes" rows="2" placeholder="הערות (מה להכין, מה להביא...)"></textarea>
+      <div class="lbl">קובץ (מצגת, Word, PDF...) — עד 50MB</div>
+      <input type="file" id="fFile">
+      <input type="text" id="fLink" placeholder="או קישור (Canva, Google Docs...)">
+      <button class="primary" type="submit" id="fSubmit">שמירה</button>
+      <div class="status" id="status"></div>
+      <div style="margin-top:10px"><button class="ghost" type="button" id="logout">התנתקות</button></div>
+    </form>
+  </div>
+
+  <input class="search" id="search" placeholder="🔍 חיפוש פעולה...">
+  <div class="lbl">נושא</div><div class="chips" id="catChips"></div>
+  <div class="lbl">גילאים</div><div class="chips" id="ageChips"></div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty">טוען...</div>
+</div>
+
+<script>
+/* ===== הגדרות — לשנות רק את זה ===== */
+const CONFIG = {
+  owner:  "kleymanariel-glitch",
+  repo:   "presentations",
+  branch: "main",
+  title:  "מאגר הפעולות"
+};
+/* ==================================== */
+
+const AGES = ["יסודי","חטיבה","תיכון"];
+const API = `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/contents`;
+const RAW = `https://raw.githubusercontent.com/${CONFIG.owner}/${CONFIG.repo}/${CONFIG.branch}`;
+const $ = id => document.getElementById(id);
+let items = [], dataSha = null, fCat = "", fAge = "";
+const getToken = () => { try { return localStorage.getItem("gh_token") || ""; } catch { return ""; } };
+const setToken = t => { try { t ? localStorage.setItem("gh_token", t) : localStorage.removeItem("gh_token"); } catch {} };
+document.title = CONFIG.title; $("title").textContent = CONFIG.title;
+
+function headers(){
+  const h = {Accept:"application/vnd.github+json"};
+  const t = getToken(); if (t) h.Authorization = "Bearer " + t;
+  return h;
+}
+const b64encode = str => btoa(unescape(encodeURIComponent(str)));
+const b64decode = b64 => decodeURIComponent(escape(atob(b64.replace(/\n/g,""))));
+
+async function load(){
+  try{
+    const r = await fetch(`${API}/data.json?ref=${CONFIG.branch}&t=${Date.now()}`, {headers: headers()});
+    if (!r.ok) throw 0;
+    const j = await r.json(); dataSha = j.sha; items = JSON.parse(b64decode(j.content));
+  }catch{
+    try { items = await (await fetch("data.json?t=" + Date.now())).json(); } catch { items = []; }
+  }
+  renderFilters(); render();
+}
+
+function chip(label, on, click){
+  const b = document.createElement("button");
+  b.className = "chip" + (on ? " on" : ""); b.textContent = label; b.onclick = click; return b;
+}
+function categories(){ return [...new Set(items.map(i => i.category).filter(Boolean))]; }
+
+function renderFilters(){
+  const cc = $("catChips"); cc.innerHTML = "";
+  cc.appendChild(chip("הכל", !fCat, () => { fCat = ""; renderFilters(); render(); }));
+  categories().forEach(c => cc.appendChild(chip(c, fCat === c, () => { fCat = c; renderFilters(); render(); })));
+  const ac = $("ageChips"); ac.innerHTML = "";
+  ac.appendChild(chip("הכל", !fAge, () => { fAge = ""; renderFilters(); render(); }));
+  AGES.forEach(a => ac.appendChild(chip(a, fAge === a, () => { fAge = a; renderFilters(); render(); })));
+  const sel = $("fCat"); sel.innerHTML = "";
+  [...categories(), "+ נושא חדש"].forEach(c => { const o = document.createElement("option"); o.textContent = c; sel.appendChild(o); });
+}
+
+function googleExport(link){
+  const m = link && link.match(/docs\.google\.com\/(document|presentation|spreadsheets)\/d\/([^/]+)/);
+  if (!m) return null;
+  const fmt = {document:"docx", presentation:"pptx", spreadsheets:"xlsx"}[m[1]];
+  return `https://docs.google.com/${m[1]}/d/${m[2]}/export?format=${fmt}`;
+}
+
+function render(){
+  const q = $("search").value.trim().toLowerCase();
+  const admin = !!getToken();
+  const list = items.map((it, idx) => ({...it, idx})).filter(it =>
+    (!fCat || it.category === fCat) &&
+    (!fAge || (it.ages || []).includes(fAge)) &&
+    (!q || [it.name, it.title, it.notes, it.category].join(" ").toLowerCase().includes(q)));
+  $("grid").innerHTML = "";
+  $("empty").style.display = list.length ? "none" : "block";
+  $("empty").textContent = items.length ? "לא נמצאו פעולות" : "עדיין אין פעולות";
+  for (const it of list){
+    const c = document.createElement("div"); c.className = "card";
+    c.innerHTML = `<span class="tag"></span><div class="name"></div><div class="ages"></div>
+      <div class="notes" style="display:none"></div><div class="row"></div>`;
+    c.querySelector(".tag").textContent = it.category || "כללי";
+    c.querySelector(".name").textContent = it.name;
+    c.querySelector(".ages").textContent = "👥 " + (it.ages || []).join(" · ");
+    if (it.notes){ const n = c.querySelector(".notes"); n.style.display = "block"; n.textContent = "📝 " + it.notes; }
+    const row = c.querySelector(".row");
+    if (it.file){
+      const b = document.createElement("button"); b.className = "primary"; b.textContent = "⬇ הורדה";
+      b.onclick = () => download(it.file, b); row.appendChild(b);
+    } else if (googleExport(it.link)){
+      const a = document.createElement("a"); a.className = "btn primary"; a.textContent = "⬇ הורדה";
+      a.href = googleExport(it.link); a.target = "_blank"; row.appendChild(a);
+    }
+    if (it.link){
+      const a = document.createElement("a"); a.className = "btn ghost"; a.textContent = "↗ פתיחה";
+      a.href = it.link; a.target = "_blank"; a.rel = "noopener"; row.appendChild(a);
+    }
+    if (admin){
+      const d = document.createElement("button"); d.className = "danger"; d.textContent = "🗑";
+      d.onclick = () => removeItem(it.idx); row.appendChild(d);
+    }
+    $("grid").appendChild(c);
+  }
+}
+
+async function download(path, btn){
+  btn.disabled = true; btn.textContent = "מוריד...";
+  const url = `${RAW}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  try{
+    const r = await fetch(url); if (!r.ok) throw 0;
+    const blob = await r.blob(); const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = path.split("/").pop();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }catch{ window.open(url, "_blank"); }
+  btn.disabled = false; btn.textContent = "⬇ הורדה";
+}
+
+async function saveData(message){
+  const body = {message, content: b64encode(JSON.stringify(items, null, 2)), branch: CONFIG.branch};
+  if (dataSha) body.sha = dataSha;
+  const r = await fetch(`${API}/data.json`, {method:"PUT", headers: headers(), body: JSON.stringify(body)});
+  if (r.status === 401 || r.status === 403) throw new Error("קוד הגישה לא תקין או בלי הרשאת כתיבה");
+  if (r.status === 409) throw new Error("הרשימה השתנתה בינתיים — רעננו את הדף ונסו שוב");
+  if (!r.ok) throw new Error("שגיאה " + r.status);
+  dataSha = (await r.json()).content.sha;
+}
+
+function toBase64(file){
+  return new Promise((res, rej) => { const rd = new FileReader();
+    rd.onload = () => res(rd.result.split(",")[1]); rd.onerror = rej; rd.readAsDataURL(file); });
+}
+
+$("addForm").onsubmit = async e => {
+  e.preventDefault();
+  const st = $("status"), btn = $("fSubmit");
+  const file = $("fFile").files[0], link = $("fLink").value.trim();
+  if (!file && !link){ st.textContent = "צריך לצרף קובץ או קישור"; return; }
+  if (file && file.size > 50*1048576){ st.textContent = "הקובץ גדול מ-50MB"; return; }
+  let cat = $("fCat").value; if (cat === "+ נושא חדש") cat = $("fCatNew").value.trim();
+  const ages = [...document.querySelectorAll("#fAges input:checked")].map(x => x.value);
+  btn.disabled = true; st.textContent = "⏳ שומר...";
+  try{
+    const item = {category: cat, name: $("fName").value.trim(), notes: $("fNotes").value.trim(), ages};
+    if (link) item.link = link;
+    if (file){
+      const path = `files/${Date.now()}-${file.name.replace(/[\\/#?%]/g, "_")}`;
+      const r = await fetch(`${API}/${path.split("/").map(encodeURIComponent).join("/")}`, {method:"PUT", headers: headers(),
+        body: JSON.stringify({message:`קובץ: ${item.name}`, content: await toBase64(file), branch: CONFIG.branch})});
+      if (r.status === 401 || r.status === 403) throw new Error("קוד הגישה לא תקין או בלי הרשאת כתיבה");
+      if (!r.ok) throw new Error("העלאת הקובץ נכשלה (" + r.status + ")");
+      item.file = path;
+    }
+    items.push(item);
+    await saveData(`הוספת פעולה: ${item.name}`);
+    st.textContent = "✓ נשמר!"; $("addForm").reset(); $("fCatNew").style.display = "none";
+    renderFilters(); render();
+  }catch(err){ st.textContent = "✗ " + err.message; await load(); }
+  btn.disabled = false;
+};
+
+async function removeItem(idx){
+  const it = items[idx];
+  if (!confirm(`למחוק את "${it.name}"?`)) return;
+  try{
+    if (it.file){
+      const meta = await (await fetch(`${API}/${it.file.split("/").map(encodeURIComponent).join("/")}?ref=${CONFIG.branch}`, {headers: headers()})).json();
+      if (meta.sha) await fetch(`${API}/${it.file.split("/").map(encodeURIComponent).join("/")}`, {method:"DELETE", headers: headers(),
+        body: JSON.stringify({message:`מחיקת קובץ: ${it.name}`, sha: meta.sha, branch: CONFIG.branch})});
+    }
+    items.splice(idx, 1);
+    await saveData(`מחיקת פעולה: ${it.name}`);
+    renderFilters(); render();
+  }catch(err){ alert(err.message); load(); }
+}
+
+function refreshAdmin(){
+  const on = !!getToken();
+  $("loginBox").style.display = on ? "none" : "block";
+  $("addForm").style.display = on ? "block" : "none";
+  render();
+}
+$("fAges").innerHTML = AGES.map(a => `<label><input type="checkbox" value="${a}"> ${a}</label>`).join("");
+$("fCat").onchange = e => $("fCatNew").style.display = e.target.value === "+ נושא חדש" ? "block" : "none";
+$("adminBtn").onclick = () => $("panel").classList.toggle("show");
+$("saveToken").onclick = () => { setToken($("token").value.trim()); refreshAdmin(); };
+$("logout").onclick = () => { setToken(""); refreshAdmin(); };
+$("search").oninput = render;
+refreshAdmin(); load();
+</script>
+</body>
+</html>
